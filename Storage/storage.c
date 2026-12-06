@@ -8,8 +8,8 @@ static uint8_t *s_ram_disk;
 static uint8_t s_page_buffer[BlockDev_FLASH_PAGE_SIZE];
 static uint8_t s_cache_dirty, s_flash_error, s_ram_error, s_initialized;
 static uint32_t s_cache_page, s_last_write_ms, s_ram_sectors, s_flash_sectors;
-extern char _end[];
-extern char __heap_end[];
+extern char _end;
+extern char __heap_end;
 static uint8_t range_bad(uint8_t lun, uint32_t lba, uint16_t blocks)
 {
     uint32_t limit = (lun == 0u) ? s_ram_sectors : (lun == 1u) ? s_flash_sectors : 0u;
@@ -21,6 +21,7 @@ static uint8_t flash_program_page(uint32_t addr, const uint8_t *data)
     uint32_t page_error = 0;
     HAL_StatusTypeDef status;
     if (addr < BlockDev_FLASH_BASE || addr + BlockDev_FLASH_PAGE_SIZE > BlockDev_FLASH_BASE + s_flash_sectors * BlockDev_SECTOR_SIZE || (addr & (BlockDev_FLASH_PAGE_SIZE - 1u))) return 1u;
+    if (memcmp((const void *)(uintptr_t)addr, data, BlockDev_FLASH_PAGE_SIZE) == 0) return 0u;
     erase.TypeErase = FLASH_TYPEERASE_PAGES;
     erase.PageAddress = addr;
     erase.NbPages = 1u;
@@ -42,7 +43,7 @@ static void flash_cache_commit(void)
     s_cache_dirty = 0u;
     if (r) s_flash_error = 1u;
 }
-static void make_boot_sector(uint8_t *b, const char *label, uint32_t sectors)
+static void make_boot_sector(uint8_t *b, const char *label, uint32_t sectors, uint32_t fat_secs)
 {
     b[0] = 0xEB; b[1] = 0x3C; b[2] = 0x90;
     memcpy(&b[3], "MSDOS5.0", 8);
@@ -54,7 +55,8 @@ static void make_boot_sector(uint8_t *b, const char *label, uint32_t sectors)
     b[19] = (uint8_t)(sectors & 0xFFu);
     b[20] = (uint8_t)(sectors >> 8);
     b[21] = 0xF8;
-    b[22] = 0x01; b[23] = 0x00;
+    b[22] = (uint8_t)(fat_secs & 0xFFu);
+    b[23] = (uint8_t)(fat_secs >> 8);
     b[24] = 0x01; b[25] = 0x00;
     b[26] = 0x01; b[27] = 0x00;
     b[36] = 0x80; b[38] = 0x29;
@@ -65,15 +67,23 @@ static void make_boot_sector(uint8_t *b, const char *label, uint32_t sectors)
 }
 static uint8_t format_flash_disk(void)
 {
-    if (s_flash_sectors < 4u) return 1u;
-    memset(s_page_buffer, 0, BlockDev_FLASH_PAGE_SIZE);
-    make_boot_sector(s_page_buffer, "FLASHDISK", s_flash_sectors);
-    s_page_buffer[BlockDev_SECTOR_SIZE] = 0xF8;
-    s_page_buffer[BlockDev_SECTOR_SIZE + 1u] = 0xFF;
-    s_page_buffer[BlockDev_SECTOR_SIZE + 2u] = 0xFF;
-    if (flash_program_page(BlockDev_FLASH_BASE, s_page_buffer)) return 1u;
-    memset(s_page_buffer, 0, BlockDev_FLASH_PAGE_SIZE);
-    return flash_program_page(BlockDev_FLASH_BASE + BlockDev_FLASH_PAGE_SIZE, s_page_buffer);
+    uint32_t fat_secs = (s_flash_sectors + 339u) / 342u;
+    if (s_flash_sectors < 3u + fat_secs) return 1u;
+    uint32_t last_page = (1u + fat_secs) / 2u;
+    for (uint32_t pi = 0; pi <= last_page; ++pi) {
+        memset(s_page_buffer, 0, BlockDev_FLASH_PAGE_SIZE);
+        for (uint32_t s = 0; s < 2u; ++s) {
+            uint32_t lba = pi * 2u + s;
+            if (lba >= s_flash_sectors) break;
+            if (lba == 0u) make_boot_sector(&s_page_buffer[s * BlockDev_SECTOR_SIZE], "FLASHDISK", s_flash_sectors, fat_secs);
+            else if (lba == 1u) {
+                uint8_t *f = &s_page_buffer[s * BlockDev_SECTOR_SIZE];
+                f[0] = 0xF8; f[1] = 0xFF; f[2] = 0xFF;
+            }
+        }
+        if (flash_program_page(BlockDev_FLASH_BASE + pi * BlockDev_FLASH_PAGE_SIZE, s_page_buffer)) return 1u;
+    }
+    return 0u;
 }
 static uint8_t boot_sector_ok(void)
 {
@@ -89,7 +99,7 @@ void BlockDev_Init(void)
     uint32_t min = BlockDev_FLASH_BASE + BlockDev_FLASH_SAFETY_MARGIN + BlockDev_SECTOR_SIZE;
     s_flash_sectors = (total > min) ? (total - BlockDev_FLASH_BASE - BlockDev_FLASH_SAFETY_MARGIN) / BlockDev_SECTOR_SIZE : 0u;
     if (!s_flash_sectors) s_flash_error = 1u;
-    uint32_t avail = (uint32_t)((uintptr_t)__heap_end - (uintptr_t)_end);
+    uint32_t avail = (uint32_t)((uintptr_t)&__heap_end - (uintptr_t)&_end);
     s_ram_sectors = (avail > BlockDev_RAM_SAFETY_MARGIN) ? (avail - BlockDev_RAM_SAFETY_MARGIN) / BlockDev_SECTOR_SIZE : 0u;
     if (s_ram_sectors) {
         s_ram_disk = (uint8_t *)malloc(s_ram_sectors * BlockDev_SECTOR_SIZE);
@@ -97,7 +107,7 @@ void BlockDev_Init(void)
     } else s_ram_error = 1u;
     if (s_ram_disk && s_ram_sectors >= 2u) {
         memset(s_ram_disk, 0, s_ram_sectors * BlockDev_SECTOR_SIZE);
-        make_boot_sector(s_ram_disk, "RAMDISK", s_ram_sectors);
+        make_boot_sector(s_ram_disk, "RAMDISK", s_ram_sectors, 1u);
         s_ram_disk[BlockDev_SECTOR_SIZE] = 0xF8;
         s_ram_disk[BlockDev_SECTOR_SIZE + 1u] = 0xFF;
         s_ram_disk[BlockDev_SECTOR_SIZE + 2u] = 0xFF;
@@ -138,11 +148,6 @@ uint8_t BlockDev_Read(uint8_t lun, uint32_t lba, uint8_t *buf, uint16_t blocks)
 uint8_t BlockDev_Write(uint8_t lun, uint32_t lba, const uint8_t *buf, uint16_t blocks)
 {
     if (!buf || range_bad(lun, lba, blocks)) return 1u;
-    if (lun == 1u && blocks > 1u) {
-        uint32_t p0 = (BlockDev_FLASH_BASE + lba * BlockDev_SECTOR_SIZE) & ~(BlockDev_FLASH_PAGE_SIZE - 1u);
-        uint32_t p1 = (BlockDev_FLASH_BASE + (lba + blocks - 1u) * BlockDev_SECTOR_SIZE) & ~(BlockDev_FLASH_PAGE_SIZE - 1u);
-        if (p0 != p1) return 1u;
-    }
     for (uint16_t i = 0; i < blocks; ++i) {
         const uint8_t *src = &buf[i * BlockDev_SECTOR_SIZE];
         if (lun == 0u) {
