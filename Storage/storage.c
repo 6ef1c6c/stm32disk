@@ -3,10 +3,11 @@
 #include <string.h>
 #include <stdlib.h>
 #define FLASH_SIZE_REG 0x1FFFF7E0u
+#define COMMIT_IDLE_MS 10u
 static uint8_t *s_ram_disk;
 static uint8_t s_page_buffer[BlockDev_FLASH_PAGE_SIZE];
 static uint8_t s_cache_dirty, s_flash_error, s_ram_error, s_initialized;
-static uint32_t s_cache_page, s_ram_sectors, s_flash_sectors;
+static uint32_t s_cache_page, s_last_write_ms, s_ram_sectors, s_flash_sectors;
 extern char _end[];
 extern char __heap_end[];
 static uint8_t range_bad(uint8_t lun, uint32_t lba, uint16_t blocks)
@@ -25,9 +26,9 @@ static uint8_t flash_program_page(uint32_t addr, const uint8_t *data)
     erase.NbPages = 1u;
     HAL_FLASH_Unlock();
     status = HAL_FLASHEx_Erase(&erase, &page_error);
-    for (uint32_t i = 0; status == HAL_OK && i < BlockDev_FLASH_PAGE_SIZE; i += 4u) {
-        uint32_t word = (uint32_t)data[i] | ((uint32_t)data[i + 1u] << 8) | ((uint32_t)data[i + 2u] << 16) | ((uint32_t)data[i + 3u] << 24);
-        status = HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, addr + i, word);
+    for (uint32_t i = 0; status == HAL_OK && i < BlockDev_FLASH_PAGE_SIZE; i += 2u) {
+        uint16_t hw = (uint16_t)data[i] | ((uint16_t)data[i + 1u] << 8);
+        if (hw != 0xFFFFu) status = HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, addr + i, hw);
     }
     HAL_FLASH_Lock();
     return status != HAL_OK;
@@ -74,6 +75,12 @@ static uint8_t format_flash_disk(void)
     memset(s_page_buffer, 0, BlockDev_FLASH_PAGE_SIZE);
     return flash_program_page(BlockDev_FLASH_BASE + BlockDev_FLASH_PAGE_SIZE, s_page_buffer);
 }
+static uint8_t boot_sector_ok(void)
+{
+    const uint8_t *b = (const uint8_t *)(uintptr_t)BlockDev_FLASH_BASE;
+    uint16_t total = (uint16_t)b[19] | ((uint16_t)b[20] << 8);
+    return b[510] == 0x55u && b[511] == 0xAAu && b[11] == 0x00u && b[12] == 0x02u && total == s_flash_sectors;
+}
 void BlockDev_Init(void)
 {
     if (s_initialized) return;
@@ -95,13 +102,7 @@ void BlockDev_Init(void)
         s_ram_disk[BlockDev_SECTOR_SIZE + 1u] = 0xFF;
         s_ram_disk[BlockDev_SECTOR_SIZE + 2u] = 0xFF;
     }
-    if (!s_flash_error) {
-        const uint32_t *p = (const uint32_t *)(uintptr_t)BlockDev_FLASH_BASE;
-        uint32_t n = s_flash_sectors * BlockDev_SECTOR_SIZE / 4u;
-        uint8_t blank = 1u;
-        for (uint32_t i = 0; i < n; ++i) if (p[i] != 0xFFFFFFFFu) { blank = 0u; break; }
-        if (blank && format_flash_disk()) s_flash_error = 1u;
-    }
+    if (!s_flash_error && !boot_sector_ok() && format_flash_disk()) s_flash_error = 1u;
     s_initialized = 1u;
 }
 uint32_t BlockDev_GetRamSectorCount(void) { return s_ram_sectors; }
@@ -111,7 +112,10 @@ uint8_t BlockDev_IsReady(uint8_t lun)
     if (lun > BlockDev_MAX_LUN) return 1u;
     return (lun == 0u) ? s_ram_error : s_flash_error;
 }
-void BlockDev_Process(void) { flash_cache_commit(); }
+void BlockDev_Process(void)
+{
+    if (s_cache_dirty && (HAL_GetTick() - s_last_write_ms) >= COMMIT_IDLE_MS) flash_cache_commit();
+}
 uint8_t BlockDev_Read(uint8_t lun, uint32_t lba, uint8_t *buf, uint16_t blocks)
 {
     if (!buf || range_bad(lun, lba, blocks)) return 1u;
@@ -147,8 +151,11 @@ uint8_t BlockDev_Write(uint8_t lun, uint32_t lba, const uint8_t *buf, uint16_t b
             uint32_t addr = BlockDev_FLASH_BASE + (lba + i) * BlockDev_SECTOR_SIZE;
             uint32_t page = addr & ~(BlockDev_FLASH_PAGE_SIZE - 1u);
             uint32_t off = addr - page;
-            if (s_cache_dirty && page != s_cache_page) return 1u;
             if (page != s_cache_page) {
+                if (s_cache_dirty) {
+                    flash_cache_commit();
+                    if (s_flash_error) return 1u;
+                }
                 memcpy(s_page_buffer, (const void *)(uintptr_t)page, BlockDev_FLASH_PAGE_SIZE);
                 s_cache_page = page;
             }
@@ -156,5 +163,6 @@ uint8_t BlockDev_Write(uint8_t lun, uint32_t lba, const uint8_t *buf, uint16_t b
             s_cache_dirty = 1u;
         }
     }
+    s_last_write_ms = HAL_GetTick();
     return 0u;
 }
