@@ -1,9 +1,7 @@
 #include "usbd_desc.h"
-
-#define USB_VID     0x1209u
-#define USB_PID     0xD15Cu
-#define USB_LANGID  0x0409u
-
+#define USB_VID 0x1209u
+#define USB_PID 0xD15Cu
+#define USB_LANGID 0x0409u
 static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     0x12, USB_DESC_TYPE_DEVICE,
     0x00, 0x02, 0x00, 0x00, 0x00,
@@ -14,14 +12,11 @@ static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     1, 2, 3,
     0x01
 };
-
 static uint8_t s_lang_id_desc[USB_LEN_LANGID_STR_DESC] = {
     USB_LEN_LANGID_STR_DESC, USB_DESC_TYPE_STRING,
     LOBYTE(USB_LANGID), HIBYTE(USB_LANGID)
 };
-
 static uint8_t s_string[64];
-
 static uint8_t *get_string(const char *src, uint16_t *length)
 {
     uint16_t n = 0;
@@ -35,7 +30,6 @@ static uint8_t *get_string(const char *src, uint16_t *length)
     *length = s_string[0];
     return s_string;
 }
-
 static uint8_t *USBD_FS_DeviceDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
 { (void)speed; *length = sizeof(s_device_desc); return s_device_desc; }
 static uint8_t *USBD_FS_LangIDStrDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
@@ -50,7 +44,6 @@ static uint8_t *USBD_FS_ConfigStrDescriptor(USBD_SpeedTypeDef speed, uint16_t *l
 { (void)speed; return get_string("MSC", length); }
 static uint8_t *USBD_FS_InterfaceStrDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
 { (void)speed; return get_string("MSC", length); }
-
 USBD_DescriptorsTypeDef FS_Desc = {
     USBD_FS_DeviceDescriptor,
     USBD_FS_LangIDStrDescriptor,

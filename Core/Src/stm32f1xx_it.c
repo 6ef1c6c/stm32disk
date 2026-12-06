@@ -1,5 +1,4 @@
 #include "stm32f1xx_hal.h"
-
 void NMI_Handler(void) { }
 void HardFault_Handler(void) { while (1) { } }
 void MemManage_Handler(void) { while (1) { } }

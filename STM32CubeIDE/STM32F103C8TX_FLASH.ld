@@ -3,13 +3,11 @@ _estack = ORIGIN(RAM) + LENGTH(RAM);
 _Min_Heap_Size = 0x400;
 _Min_Stack_Size = 0x800;
 __heap_end = _estack - _Min_Stack_Size;
-
 MEMORY
 {
-  RAM   (xrw) : ORIGIN = 0x20000000, LENGTH = 20K
-  FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 25K
+  RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 20K
+  FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 25K
 }
-
 SECTIONS
 {
   .isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); } > FLASH

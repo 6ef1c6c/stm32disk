@@ -3,9 +3,7 @@
 #include "usbd_msc.h"
 #include "usbd_desc.h"
 #include "usbd_storage_if.h"
-
 USBD_HandleTypeDef hUsbDeviceFS;
-
 void MX_USB_DEVICE_Init(void)
 {
     (void)USBD_Init(&hUsbDeviceFS, &FS_Desc, DEVICE_FS);
