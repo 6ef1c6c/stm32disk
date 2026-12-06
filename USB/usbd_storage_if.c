@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include "usbd_storage_if.h"
 #include "block_device.h"
-static int8_t s_inquiry[36] = {
+static const int8_t s_inquiry[36] = {
     0x00, 0x80, 0x04, 0x02, 31,
     0x00, 0x00, 0x00,
     'G','e','n','e','r','i','c',' ',
@@ -29,5 +29,5 @@ USBD_StorageTypeDef USBD_STORAGE_fops = {
     STORAGE_Read,
     STORAGE_Write,
     STORAGE_GetMaxLun,
-    s_inquiry
+    (int8_t *)s_inquiry
 };

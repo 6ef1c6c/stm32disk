@@ -2,7 +2,7 @@
 #define USB_VID 0x1209u
 #define USB_PID 0xD15Cu
 #define USB_LANGID 0x0409u
-static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
+static const uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     0x12, USB_DESC_TYPE_DEVICE,
     0x00, 0x02, 0x00, 0x00, 0x00,
     USB_MAX_EP0_SIZE,
@@ -12,7 +12,7 @@ static uint8_t s_device_desc[USB_LEN_DEV_DESC] = {
     1, 2, 3,
     0x01
 };
-static uint8_t s_lang_id_desc[USB_LEN_LANGID_STR_DESC] = {
+static const uint8_t s_lang_id_desc[USB_LEN_LANGID_STR_DESC] = {
     USB_LEN_LANGID_STR_DESC, USB_DESC_TYPE_STRING,
     LOBYTE(USB_LANGID), HIBYTE(USB_LANGID)
 };
@@ -31,9 +31,9 @@ static uint8_t *get_string(const char *src, uint16_t *length)
     return s_string;
 }
 static uint8_t *USBD_FS_DeviceDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
-{ (void)speed; *length = sizeof(s_device_desc); return s_device_desc; }
+{ (void)speed; *length = sizeof(s_device_desc); return (uint8_t *)s_device_desc; }
 static uint8_t *USBD_FS_LangIDStrDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
-{ (void)speed; *length = sizeof(s_lang_id_desc); return s_lang_id_desc; }
+{ (void)speed; *length = sizeof(s_lang_id_desc); return (uint8_t *)s_lang_id_desc; }
 static uint8_t *USBD_FS_ManufacturerStrDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
 { (void)speed; return get_string("Generic", length); }
 static uint8_t *USBD_FS_ProductStrDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)

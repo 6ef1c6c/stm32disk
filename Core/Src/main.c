@@ -11,7 +11,7 @@ int main(void)
     MX_USB_DEVICE_Init();
     while (1) {
         BlockDev_Process();
-        HAL_Delay(1);
+        __WFI();
     }
 }
 static void SystemClock_Config(void)
